@@ -1,4 +1,37 @@
-/home/hamzal/Downloads/doc2md/CHANGELOG.md
-/home/hamzal/Downloads/doc2md/CONTRIBUTING.md
-/home/hamzal/Downloads/doc2md/LICENSE
-/home/hamzal/Downloads/doc2md/PROJECT_SPEC.md
+# --- Python ------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# --- Environments ------------------------------------------------------------
+.venv/
+venv/
+.env
+.env.*
+
+# --- Tooling caches ----------------------------------------------------------
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# --- Editors / OS ------------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# --- Local-only files (kept out of git on purpose) ---------------------------
+# Leading "/" anchors a pattern to the repository root.
+/CHANGELOG.md
+/CONTRIBUTING.md
+/LICENSE
+/PROJECT_SPEC.md

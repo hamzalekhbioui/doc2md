@@ -1,0 +1,40 @@
+"""doc2md: convert documents into clean, AI-ready Markdown, locally."""
+
+from doc2md.exceptions import (
+    ConversionError,
+    CorruptDocumentError,
+    Doc2MdError,
+    FileTooLargeError,
+    FormatMismatchError,
+    InputError,
+    InputFileNotFoundError,
+    MissingDependencyError,
+    OptimizationIntegrityError,
+    OutputError,
+    OutputExistsError,
+    TokenizerUnavailableError,
+    UnsupportedFormatError,
+)
+from doc2md.models import ConversionResult, ConvertOptions, DocumentFormat
+
+__version__ = "0.1.0.dev0"
+
+__all__ = [
+    "ConversionError",
+    "ConversionResult",
+    "ConvertOptions",
+    "CorruptDocumentError",
+    "Doc2MdError",
+    "DocumentFormat",
+    "FileTooLargeError",
+    "FormatMismatchError",
+    "InputError",
+    "InputFileNotFoundError",
+    "MissingDependencyError",
+    "OptimizationIntegrityError",
+    "OutputError",
+    "OutputExistsError",
+    "TokenizerUnavailableError",
+    "UnsupportedFormatError",
+    "__version__",
+]
