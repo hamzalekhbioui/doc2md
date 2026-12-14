@@ -33,5 +33,4 @@ Thumbs.db
 # Leading "/" anchors a pattern to the repository root.
 /CHANGELOG.md
 /CONTRIBUTING.md
-/LICENSE
 /PROJECT_SPEC.md
