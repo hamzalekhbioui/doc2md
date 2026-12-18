@@ -44,10 +44,25 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
       - name: Test with the default (MIT-only) PDF engine
-        run: uv run --no-sync pytest
+        shell: bash  # enables pipefail, so that tee doesn't hide failures
+        run: uv run --no-sync pytest 2>&1 | tee pytest.log
       - run: uv sync --locked --all-extras
       - name: Test with the optional pymupdf engine
-        run: uv run --no-sync pytest --cov --cov-report=term
+        shell: bash
+        run: uv run --no-sync pytest --cov --cov-report=term 2>&1 | tee pytest.log
+      - name: Test with the real tokenizer data
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
+        run: uv run --no-sync pytest -m network
+      - name: Show failures as annotations
+        # Readable without signing in, and covers crashes that pytest can't summarize.
+        if: failure()
+        shell: bash
+        run: |
+          {
+            grep -E '^(FAILED|ERROR|E  )' pytest.log | head -n 30 || true
+            grep -A 40 'Fatal Python error' pytest.log || true
+          } | awk '{ gsub(/%/, "%25"); printf "%s%%0A", $0 }' | sed 's/^/::error title=Test failure::/'
+          echo
 
   build:
     name: Build & smoke-test package

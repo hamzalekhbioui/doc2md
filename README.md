@@ -55,9 +55,43 @@ optimize(existing_markdown).markdown         # any Markdown text
 - Afterwards, every word is accounted for: if one disappeared without being recorded, you
   get an error instead of an incomplete document.
 
+### Token estimates
+
+Token counts need tokenizer data, which is downloaded once (2 to 4 MB). This is the only
+time doc2md uses the network:
+
+```bash
+doc2md tokenizer download
+```
+
+```python
+from doc2md import analyze
+
+print(analyze("report.pdf"))
+```
+
+```text
+report.pdf (57.0 KiB)
+
+Markdown          Tokens        Size
+Original           1,092     3.9 KiB
+Optimized          1,011     3.6 KiB
+
+Token reduction: 7.4%
+Estimated with tiktoken:o200k_base. Other models count differently.
+```
+
+"Original" is the Markdown before optimization, since a PDF or Word file has no token count
+of its own. How much is saved depends on the document: a clean one may save nothing.
+
+`analyze("report.pdf", tokenizer="heuristic")` needs no download. Compared with
+`o200k_base` it is usually within about 10% for European languages, code and tables, and
+within about 25% for Arabic, Chinese and Japanese. You can also pass your own tokenizer:
+any object with a `name` and a `count(text)` method.
+
 ### Command line
 
-Not available yet. Planned:
+Converting from the command line is not available yet. Planned:
 
 ```bash
 doc2md convert specification.pdf

@@ -8,10 +8,26 @@ from pathlib import Path
 
 from doc2md import optimizer
 from doc2md.converters import get_converter
+from doc2md.converters.text import decode_text
 from doc2md.exceptions import Doc2MdError
-from doc2md.files import check_destination, validate_input, write_text_atomic
+from doc2md.files import (
+    check_destination,
+    is_markdown,
+    read_markdown_bytes,
+    validate_input,
+    write_text_atomic,
+)
 from doc2md.markdown import page_marker
-from doc2md.models import DEFAULT_MAX_FILE_SIZE, ConversionResult, ConvertOptions, PdfEngine
+from doc2md.models import (
+    DEFAULT_MAX_FILE_SIZE,
+    ConversionResult,
+    ConvertOptions,
+    PdfEngine,
+    TextSize,
+    TokenizerName,
+    TokenReport,
+)
+from doc2md.tokenizer import DEFAULT_ENCODING, TokenCounter, get_counter
 
 
 def convert(  # noqa: PLR0913 - keyword-only options are the public API
@@ -87,6 +103,57 @@ def convert(  # noqa: PLR0913 - keyword-only options are the public API
         metadata=extracted.metadata,
         warnings=extracted.warnings,
         output_path=written,
+    )
+
+
+def analyze(
+    source: str | os.PathLike[str],
+    *,
+    tokenizer: TokenizerName | TokenCounter = "tiktoken",
+    encoding: str = DEFAULT_ENCODING,
+    pdf_engine: PdfEngine = "auto",
+    max_file_size: int = DEFAULT_MAX_FILE_SIZE,
+) -> TokenReport:
+    """Estimate how many tokens a document takes before and after optimization.
+
+    Args:
+        source: A Markdown file, or any document :func:`convert` accepts.
+        tokenizer: ``"tiktoken"``, ``"heuristic"``, or your own ``TokenCounter``.
+        encoding: The tiktoken encoding to count with.
+        pdf_engine: PDF backend, as for :func:`convert`.
+        max_file_size: Reject inputs larger than this many bytes.
+
+    Raises:
+        TokenizerUnavailableError: The tiktoken data has not been downloaded yet.
+        Doc2MdError: The document cannot be converted.
+    """
+    # First, so that missing tokenizer data is reported before a slow conversion.
+    counter = get_counter(tokenizer, encoding=encoding) if isinstance(tokenizer, str) else tokenizer
+    path = Path(source)
+    if is_markdown(path):
+        data = read_markdown_bytes(path, max_size=max_file_size)
+        try:
+            original, warnings = decode_text(data)
+            optimized = optimizer.optimize(original).markdown
+        except Doc2MdError as exc:
+            exc.path = exc.path or path
+            raise
+    else:
+        result = convert(path, pdf_engine=pdf_engine, max_file_size=max_file_size)
+        original, optimized, warnings = result.raw_markdown, result.markdown, result.warnings
+    return TokenReport(
+        source=path,
+        source_bytes=path.stat().st_size,
+        tokenizer=counter.name,
+        original=_measure(original, counter),
+        optimized=_measure(optimized, counter),
+        warnings=warnings,
+    )
+
+
+def _measure(text: str, counter: TokenCounter) -> TextSize:
+    return TextSize(
+        tokens=counter.count(text), size_bytes=len(text.encode("utf-8", errors="replace"))
     )
 
 

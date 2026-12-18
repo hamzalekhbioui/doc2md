@@ -24,7 +24,7 @@ from doc2md.exceptions import (
     OutputExistsError,
     UnsupportedFormatError,
 )
-from doc2md.models import DEFAULT_MAX_FILE_SIZE, DocumentFormat
+from doc2md.models import DEFAULT_MAX_FILE_SIZE, DocumentFormat, human_size
 
 FORMAT_BY_EXTENSION: Final = MappingProxyType(
     {
@@ -40,6 +40,9 @@ FORMAT_BY_EXTENSION: Final = MappingProxyType(
     }
 )
 """Lower-case file extension → format. The single source of truth for what is supported."""
+
+MARKDOWN_EXTENSIONS: Final = frozenset({".md", ".markdown"})
+"""Files that can be analyzed and optimized, but need no conversion."""
 
 _TEXT_FORMATS: Final = frozenset(
     {DocumentFormat.HTML, DocumentFormat.TXT, DocumentFormat.CSV, DocumentFormat.JSON}
@@ -116,29 +119,53 @@ def validate_input(
         CorruptDocumentError: An Office file is not a readable ZIP archive.
     """
     original = Path(path)
+    resolved = _resolve_file(original)
+
+    # Use the name the user gave: a symlink "spec.pdf" may point at an extension-less blob.
+    doc_format = detect_format(original)
+    size = _checked_size(resolved, max_size, display_path=original)
+    if size == 0 and doc_format not in _TEXT_FORMATS:
+        raise InputError("File is empty.", path=original)
+
+    _check_signature(resolved, doc_format, display_path=original)
+    return ValidatedInput(path=resolved, format=doc_format, size=size)
+
+
+def is_markdown(path: Path) -> bool:
+    """Whether the file name says this is already Markdown."""
+    return path.suffix.lower() in MARKDOWN_EXTENSIONS
+
+
+def read_markdown_bytes(path: Path, *, max_size: int = DEFAULT_MAX_FILE_SIZE) -> bytes:
+    """Read an existing Markdown file after the same basic checks as for documents."""
+    resolved = _resolve_file(path)
+    _checked_size(resolved, max_size, display_path=path)
+    try:
+        return resolved.read_bytes()
+    except OSError as exc:
+        raise InputError(f"Cannot read file: {exc.strerror or exc}", path=path) from exc
+
+
+def _resolve_file(original: Path) -> Path:
     try:
         resolved = original.resolve(strict=True)
     except FileNotFoundError:
         raise InputFileNotFoundError("File not found.", path=original) from None
     except OSError as exc:  # e.g. symlink loop, permission denied on a parent
         raise InputError(f"Cannot access file: {exc.strerror or exc}", path=original) from exc
-
     if not resolved.is_file():
         raise InputError("Not a regular file.", path=original)
+    return resolved
 
-    # Use the name the user gave: a symlink "spec.pdf" may point at an extension-less blob.
-    doc_format = detect_format(original)
-    size = resolved.stat().st_size
+
+def _checked_size(path: Path, max_size: int, *, display_path: Path) -> int:
+    size = path.stat().st_size
     if size > max_size:
         raise FileTooLargeError(
-            f"File is {_human_size(size)}, above the {_human_size(max_size)} limit.",
-            path=original,
+            f"File is {human_size(size)}, above the {human_size(max_size)} limit.",
+            path=display_path,
         )
-    if size == 0 and doc_format not in _TEXT_FORMATS:
-        raise InputError("File is empty.", path=original)
-
-    _check_signature(resolved, doc_format, display_path=original)
-    return ValidatedInput(path=resolved, format=doc_format, size=size)
+    return size
 
 
 def _check_signature(path: Path, doc_format: DocumentFormat, *, display_path: Path) -> None:
@@ -186,7 +213,7 @@ def _check_ooxml(
     # safe upper bound.
     if sum(member.file_size for member in members) > _MAX_UNCOMPRESSED_SIZE:
         raise FileTooLargeError(
-            f"Archive expands to more than {_human_size(_MAX_UNCOMPRESSED_SIZE)}.",
+            f"Archive expands to more than {human_size(_MAX_UNCOMPRESSED_SIZE)}.",
             path=display_path,
         )
     if _OOXML_MAIN_PART[doc_format] not in {member.filename for member in members}:
@@ -267,12 +294,3 @@ def write_text_atomic(
         tmp.unlink(missing_ok=True)
         raise OutputError(f"Could not write file: {exc.strerror or exc}", path=dest) from exc
     return dest
-
-
-def _human_size(num_bytes: int) -> str:
-    size = float(num_bytes)
-    for unit in ("B", "KiB", "MiB"):
-        if size < 1024:  # noqa: PLR2004 - binary unit step
-            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
-        size /= 1024
-    return f"{size:.1f} GiB"

@@ -11,11 +11,32 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, PositiveInt
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeInt,
+    PositiveInt,
+    computed_field,
+)
 
 DEFAULT_MAX_FILE_SIZE: Final = 200 * 1024 * 1024
 """Default input size limit in bytes (200 MiB): guards against accidental or hostile
 inputs that would exhaust memory during extraction."""
+
+
+TokenizerName = Literal["tiktoken", "heuristic"]
+"""Built-in token counters. ``heuristic`` is less accurate but needs no data files."""
+
+
+def human_size(num_bytes: int) -> str:
+    """Format a size for people, e.g. ``"1.5 MiB"``."""
+    size = float(num_bytes)
+    for unit in ("B", "KiB", "MiB"):
+        if size < 1024:  # noqa: PLR2004 - binary unit step
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} GiB"
 
 
 class DocumentFormat(StrEnum):
@@ -129,3 +150,55 @@ class ConversionResult(_Frozen):
 
     output_path: Path | None = None
     """Where the Markdown was written, or ``None`` if it was only returned in memory."""
+
+
+class TextSize(_Frozen):
+    """Size of a piece of Markdown."""
+
+    tokens: NonNegativeInt
+    size_bytes: NonNegativeInt
+    """Size as UTF-8, which is how doc2md writes files."""
+
+
+class TokenReport(_Frozen):
+    """Estimated tokens of a document before and after optimization.
+
+    ``original`` is the Markdown before optimization, not the source file: a PDF or Word
+    file has no token count of its own. ``str(report)`` gives a readable summary.
+    """
+
+    source: Path
+    source_bytes: NonNegativeInt
+    tokenizer: str
+    """Tokenizer the counts are estimates for, e.g. ``"tiktoken:o200k_base"``."""
+    original: TextSize
+    optimized: TextSize
+    warnings: tuple[str, ...] = ()
+    """Warnings from the conversion; text that wasn't extracted isn't counted either."""
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def saved_tokens(self) -> int:
+        """Tokens removed by the optimizer."""
+        return self.original.tokens - self.optimized.tokens
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def reduction_percent(self) -> float:
+        """Share of tokens removed by the optimizer, rounded to one decimal."""
+        if not self.original.tokens:
+            return 0.0
+        return round(100 * self.saved_tokens / self.original.tokens, 1)
+
+    def __str__(self) -> str:
+        rows = (("Original", self.original), ("Optimized", self.optimized))
+        table = "\n".join(
+            f"{label:<12}{size.tokens:>12,}{human_size(size.size_bytes):>12}"
+            for label, size in rows
+        )
+        return (
+            f"{self.source.name} ({human_size(self.source_bytes)})\n\n"
+            f"{'Markdown':<12}{'Tokens':>12}{'Size':>12}\n{table}\n\n"
+            f"Token reduction: {self.reduction_percent:.1f}%\n"
+            f"Estimated with {self.tokenizer}. Other models count differently."
+        )

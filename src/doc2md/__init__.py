@@ -1,6 +1,6 @@
 """doc2md: convert documents into clean, AI-ready Markdown, locally."""
 
-from doc2md.api import convert
+from doc2md.api import analyze, convert
 from doc2md.exceptions import (
     ConversionError,
     CorruptDocumentError,
@@ -23,6 +23,7 @@ from doc2md.models import (
     OptimizationReport,
     OptimizationRule,
     OptimizedMarkdown,
+    TokenReport,
 )
 from doc2md.optimizer import optimize
 
@@ -46,9 +47,11 @@ __all__ = [
     "OptimizedMarkdown",
     "OutputError",
     "OutputExistsError",
+    "TokenReport",
     "TokenizerUnavailableError",
     "UnsupportedFormatError",
     "__version__",
+    "analyze",
     "convert",
     "optimize",
 ]
