@@ -2,8 +2,7 @@
 
 Convert documents into clean, structured Markdown for AI coding agents, **locally**.
 
-> **Status: pre-alpha.** The project foundation is in place, but document conversion is
-> not implemented yet. The commands below show the planned interface.
+
 
 ## Why
 
@@ -18,27 +17,49 @@ headers and footers, page numbers, excess whitespace. `doc2md` will:
   named tokenizer encoding, not exact counts for every model);
 - run entirely offline: no API keys, no LLM calls, no telemetry.
 
-## Planned usage
+## Usage
 
-```bash
-doc2md convert specification.pdf            # writes specification.md
-doc2md analyze specification.pdf            # token estimates, converted vs optimized
-doc2md batch ./documents -o ./markdown --recursive
-```
+Conversion works today from Python:
 
 ```python
 from doc2md import convert
 
-result = convert("specification.pdf")
+result = convert("specification.pdf")                    # nothing is written to disk
 print(result.markdown)
+print(result.warnings)                                   # anything that was left out
+
+convert("specification.pdf", output="specification.md")  # writes the file
 ```
+
+The command line, optimization and token estimates are still to come:
+
+```bash
+doc2md convert specification.pdf
+doc2md analyze specification.pdf
+doc2md batch ./documents -o ./markdown --recursive
+```
+
+## Supported formats
+
+| Format | Notes |
+| --- | --- |
+| PDF | One `<!-- page N -->` marker per page. The default engine keeps ruled tables but not headings; the `pymupdf` extra also detects headings and code. |
+| DOCX | Headings, lists, tables, links. Page headers/footers and reviewer comments are not converted. |
+| XLSX | One table per sheet, with stored formula results. Charts and images are not converted. |
+| PPTX | Slide text, tables, chart data and speaker notes. Bullet nesting is flattened. |
+| HTML | Scripts and styles are dropped. |
+| CSV | Detects `,` `;` tab and `\|` separators. |
+| JSON, TXT | Content is kept as is. |
+
+Limitations: no OCR, so scanned PDFs produce a warning instead of text. Images are replaced
+by placeholders. In PDFs, tables without ruled lines may come out column by column.
 
 ## Development
 
 Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uv sync                      # create .venv with runtime + dev dependencies
+uv sync --all-extras         # create .venv with runtime, dev and optional dependencies
 uv run pytest                # tests (network access is blocked in tests)
 uv run ruff check .          # lint
 uv run ruff format .         # format
@@ -48,5 +69,5 @@ uv run doc2md --version
 
 ## License
 
-MIT. Some optional extras (planned: `doc2md-ai[pymupdf]` for higher-quality PDF
-conversion) depend on AGPL-licensed libraries; installing them is opt-in.
+MIT. The optional `doc2md-ai[pymupdf]` extra installs PyMuPDF, which is licensed under the
+AGPL (or a commercial license); installing it is opt-in.

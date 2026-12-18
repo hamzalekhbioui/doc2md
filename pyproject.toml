@@ -25,22 +25,37 @@ classifiers = [
     "Topic :: Text Processing :: Markup :: Markdown",
     "Typing :: Typed",
 ]
-# Only what the code imports today; converter backends are added in Phase 2.
 dependencies = [
+    "beautifulsoup4>=4.12,<5",
+    "charset-normalizer>=3.4",
+    "defusedxml>=0.7.1", # openpyxl uses it automatically to block XML attacks
+    "markitdown[docx,pdf,pptx]>=0.1.10,<0.2",
+    "openpyxl>=3.1.5,<4",
     "pydantic>=2.7,<3",
+    "pypdf>=6,<7",
     "typer>=0.15,<1",
 ]
 
 [project.scripts]
 doc2md = "doc2md.cli:main"
 
+[project.optional-dependencies]
+pymupdf = [
+    "pymupdf4llm>=0.3.4,<0.4",
+]
+
 [dependency-groups]
 dev = [
     "mypy>=1.13",
+    "pymupdf>=1.28.2",
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "pytest-socket>=0.7",
+    "python-docx>=1.2.0",
+    "python-pptx>=1.0.2",
     "ruff>=0.8",
+    "types-defusedxml>=0.7.0.20260504",
+    "types-openpyxl>=3.1.5.20261216",
 ]
 
 # --- build ---------------------------------------------------------------
@@ -85,6 +100,7 @@ select = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = [
     "S101",    # assert is how pytest works
+    "S106",    # test passwords are not secrets
     "PLR2004", # magic values are fine in assertions
 ]
 
@@ -96,6 +112,12 @@ python_version = "3.12"
 files = ["src", "tests"]
 plugins = ["pydantic.mypy"]
 warn_unreachable = true
+
+[[tool.mypy.overrides]]
+# These ship without type information.
+module = ["docx.*", "pptx.*", "pymupdf.*", "pymupdf4llm.*"]
+ignore_missing_imports = true
+follow_imports = "skip"  # same result whether or not the optional extra is installed
 
 [tool.pydantic-mypy]
 init_forbid_extra = true

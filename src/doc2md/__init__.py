@@ -1,5 +1,6 @@
 """doc2md: convert documents into clean, AI-ready Markdown, locally."""
 
+from doc2md.api import convert
 from doc2md.exceptions import (
     ConversionError,
     CorruptDocumentError,
@@ -37,4 +38,5 @@ __all__ = [
     "TokenizerUnavailableError",
     "UnsupportedFormatError",
     "__version__",
+    "convert",
 ]

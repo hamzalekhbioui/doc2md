@@ -43,7 +43,11 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
-      - run: uv run pytest --cov --cov-report=term
+      - name: Test with the default (MIT-only) PDF engine
+        run: uv run --no-sync pytest
+      - run: uv sync --locked --all-extras
+      - name: Test with the optional pymupdf engine
+        run: uv run --no-sync pytest --cov --cov-report=term
 
   build:
     name: Build & smoke-test package

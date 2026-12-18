@@ -44,7 +44,10 @@ class ConvertOptions(_Frozen):
     """Options controlling a single conversion."""
 
     optimize: bool = True
-    """Run the conservative Markdown optimizer on the converter output."""
+    """Run the conservative Markdown optimizer on the converter output.
+
+    Not implemented yet: has no effect until the optimizer lands in Phase 3.
+    """
 
     pdf_engine: PdfEngine = "auto"
     """Which PDF backend to use."""

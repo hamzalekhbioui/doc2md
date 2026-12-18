@@ -54,6 +54,9 @@ _OOXML_MAIN_PART: Final = MappingProxyType(
     }
 )
 
+_MAX_UNCOMPRESSED_SIZE: Final = 1024 * 1024 * 1024
+"""Largest total size (1 GiB) an Office archive may expand to: stops ZIP bombs."""
+
 # The PDF spec lets "%PDF-" appear anywhere in the first 1024 bytes.
 _HEADER_PROBE_BYTES: Final = 1024
 _PDF_SIGNATURE: Final = b"%PDF-"
@@ -170,7 +173,7 @@ def _check_ooxml(
         )
     try:
         with zipfile.ZipFile(path) as archive:
-            names = set(archive.namelist())
+            members = archive.infolist()
     except zipfile.BadZipFile:
         if not head.startswith(b"PK"):
             raise FormatMismatchError(
@@ -179,7 +182,14 @@ def _check_ooxml(
         raise CorruptDocumentError(
             "File is damaged or truncated (unreadable ZIP archive).", path=display_path
         ) from None
-    if _OOXML_MAIN_PART[doc_format] not in names:
+    # Extraction never reads past a member's declared size, so the declared total is a
+    # safe upper bound.
+    if sum(member.file_size for member in members) > _MAX_UNCOMPRESSED_SIZE:
+        raise FileTooLargeError(
+            f"Archive expands to more than {_human_size(_MAX_UNCOMPRESSED_SIZE)}.",
+            path=display_path,
+        )
+    if _OOXML_MAIN_PART[doc_format] not in {member.filename for member in members}:
         raise FormatMismatchError(
             f"ZIP archive is not {expected} (missing {_OOXML_MAIN_PART[doc_format]}).",
             path=display_path,
@@ -189,6 +199,25 @@ def _check_ooxml(
 def default_output_path(source: Path) -> Path:
     """Return the default Markdown path for ``source``: same directory, ``.md`` suffix."""
     return source.with_suffix(".md")
+
+
+def check_destination(
+    destination: str | os.PathLike[str], *, overwrite: bool, source: Path | None = None
+) -> Path:
+    """Check that ``destination`` may be written, without touching it.
+
+    Raises:
+        OutputExistsError: The destination exists and ``overwrite`` is false.
+        OutputError: The destination is a directory, or is the ``source`` document itself.
+    """
+    dest = Path(destination)
+    if dest.is_dir():
+        raise OutputError("Output path is a directory.", path=dest)
+    if source is not None and dest.exists() and dest.samefile(source):
+        raise OutputError("Output would overwrite the source document.", path=dest)
+    if not overwrite and (dest.exists() or dest.is_symlink()):
+        raise OutputExistsError("Output file already exists.", path=dest)
+    return dest
 
 
 def write_text_atomic(
@@ -207,11 +236,7 @@ def write_text_atomic(
         OutputExistsError: The destination exists and ``overwrite`` is false.
         OutputError: The destination is a directory, or writing failed.
     """
-    dest = Path(destination)
-    if dest.is_dir():
-        raise OutputError("Output path is a directory.", path=dest)
-    if not overwrite and (dest.exists() or dest.is_symlink()):
-        raise OutputExistsError("Output file already exists.", path=dest)
+    dest = check_destination(destination, overwrite=overwrite)
 
     try:
         data = text.encode("utf-8")
