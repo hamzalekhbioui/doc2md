@@ -153,7 +153,12 @@ addopts = [
     "-m", "not network",
 ]
 xfail_strict = true
-filterwarnings = ["error"]
+filterwarnings = [
+    "error",
+    # As an error, this one crashes Python while importing pymupdf's macOS build.
+    # Remove once fixed: https://github.com/pymupdf/PyMuPDF/pull/5182
+    'ignore:builtin type (Swig\w+|swigvarlink) has no __module__ attribute:DeprecationWarning',
+]
 markers = [
     "slow: long-running tests (large documents)",
     "network: downloads tokenizer data; not run by default",
