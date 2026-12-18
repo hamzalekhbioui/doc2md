@@ -31,6 +31,7 @@ dependencies = [
     "defusedxml>=0.7.1", # openpyxl uses it automatically to block XML attacks
     "markitdown[docx,pdf,pptx]>=0.1.10,<0.2",
     "openpyxl>=3.1.5,<4",
+    "pdfplumber>=0.11.9,<0.12",
     "pydantic>=2.7,<3",
     "pypdf>=6,<7",
     "typer>=0.15,<1",
@@ -46,6 +47,7 @@ pymupdf = [
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.177.1",
     "mypy>=1.13",
     "pymupdf>=1.28.2",
     "pytest>=8.3",
@@ -96,6 +98,9 @@ select = [
     "PL",      # pylint
     "RUF",     # ruff-specific
 ]
+
+# Typographic punctuation is matched on purpose when cleaning documents.
+allowed-confusables = ["–", "‘", "’", "‚", "‹", "›", "×", "´", "⁃"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = [

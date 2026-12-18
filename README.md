@@ -31,7 +31,33 @@ print(result.warnings)                                   # anything that was lef
 convert("specification.pdf", output="specification.md")  # writes the file
 ```
 
-The command line, optimization and token estimates are still to come:
+### Optimization
+
+`convert()` removes layout noise by default and records every piece of text it takes out:
+
+```python
+from doc2md import convert, optimize
+
+result = convert("report.pdf")
+result.markdown                # optimized
+result.raw_markdown            # exactly what the converter extracted
+for item in result.optimization.removed:
+    print(item.page, item.rule, item.text)
+
+convert("report.pdf", optimize=False)        # skip it
+optimize(existing_markdown).markdown         # any Markdown text
+```
+
+- Repeated page headers and footers are kept once and removed from later pages. Page
+  numbers are dropped when they match the page markers.
+- Empty table headers, table padding, extra blank lines and base64 image data are cleaned up.
+- Code, math, raw HTML and front matter are never changed.
+- Afterwards, every word is accounted for: if one disappeared without being recorded, you
+  get an error instead of an incomplete document.
+
+### Command line
+
+Not available yet. Planned:
 
 ```bash
 doc2md convert specification.pdf

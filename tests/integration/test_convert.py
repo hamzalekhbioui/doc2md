@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 import zipfile
 from importlib.util import find_spec
 from pathlib import Path
@@ -23,6 +22,7 @@ from doc2md import (
     OutputError,
     OutputExistsError,
     convert,
+    optimize,
 )
 from doc2md import files as files_module
 from doc2md.converters import pymupdf as pymupdf_module
@@ -80,6 +80,32 @@ def test_errors_name_the_file(tmp_path: Path) -> None:
         convert(source)
 
 
+def test_optimization_is_on_by_default_and_reported(samples: Path) -> None:
+    result = convert(samples / "sample.pdf", pdf_engine="markitdown")
+    assert result.optimized
+    assert result.optimization is not None
+    assert {removal.text for removal in result.optimization.removed} == {
+        HEADER,
+        "Page 1 of 3",
+        "Page 2 of 3",
+        "Page 3 of 3",
+    }
+    assert result.markdown.count(HEADER) == 1
+    assert result.raw_markdown.count(HEADER) == 3
+
+
+def test_optimization_can_be_turned_off(samples: Path) -> None:
+    result = convert(samples / "sample.pdf", optimize=False)
+    assert not result.optimized
+    assert result.optimization is None
+    assert result.markdown == result.raw_markdown
+
+
+def test_saved_raw_file_optimizes_to_the_same_result(samples: Path) -> None:
+    result = convert(samples / "sample.pdf")
+    assert optimize(result.raw_markdown).markdown == result.markdown
+
+
 # --- registry --------------------------------------------------------------------
 
 
@@ -100,13 +126,52 @@ def test_missing_extra(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize("engine", ENGINES)
 def test_pdf_pages(samples: Path, engine: PdfEngine) -> None:
-    result = convert(samples / "sample.pdf", pdf_engine=engine)
+    result = convert(samples / "sample.pdf", pdf_engine=engine, optimize=False)
     assert result.page_count == 3
     for number, page in enumerate(result.markdown.split("<!-- page ")[1:], start=1):
         assert page.startswith(f"{number} -->")
         assert f"Page {number} of 3" in page
     without = convert(samples / "sample.pdf", pdf_engine=engine, page_markers=False)
     assert "<!--" not in without.markdown
+
+
+def draw_table(page: pymupdf.Page, top: int, rows: list[list[str]]) -> None:
+    for r, row in enumerate(rows):
+        for c, value in enumerate(row):
+            cell = pymupdf.Rect(72 + c * 120, top + r * 24, 192 + c * 120, top + 24 + r * 24)
+            page.draw_rect(cell)
+            page.insert_text((cell.x0 + 5, cell.y0 + 16), value, fontsize=10)
+
+
+def test_ruled_pdf_tables_keep_their_rows_and_position(tmp_path: Path) -> None:
+    document = pymupdf.open()
+    page = document.new_page()
+    page.insert_text((72, 80), "Above both tables.")
+    # Two rows only: MarkItDown alone would list this column by column.
+    draw_table(page, 100, [["Key", "Value"], ["a|b", "1"]])
+    page.insert_text((72, 200), "Between the tables.")
+    draw_table(page, 220, [["Name", "Size", ""], ["x", "", "9 MB"]])
+    page.insert_text((72, 320), "Below both tables.")
+    document.save(tmp_path / "t.pdf")
+    result = convert(tmp_path / "t.pdf", pdf_engine="markitdown", page_markers=False)
+    assert result.raw_markdown == (
+        "Above both tables.\n\n"
+        "| Key | Value |\n| --- | --- |\n| a\\|b | 1 |\n\n"
+        "Between the tables.\n\n"
+        "| Name | Size |  |\n| --- | --- | --- |\n| x |  | 9 MB |\n\n"
+        "Below both tables.\n"
+    )
+
+
+def test_drawings_are_not_mistaken_for_tables(tmp_path: Path) -> None:
+    document = pymupdf.open()
+    page = document.new_page()
+    page.insert_text((72, 80), "A chart with an empty grid and one label follows here.")
+    draw_table(page, 100, [["", "", ""], ["", "peak", ""], ["", "", ""]])
+    document.save(tmp_path / "chart.pdf")
+    markdown = convert(tmp_path / "chart.pdf", pdf_engine="markitdown").markdown
+    assert "peak" in markdown
+    assert "---" not in markdown
 
 
 @pytest.mark.parametrize("engine", ENGINES)
@@ -269,7 +334,7 @@ def test_csv_delimiters(tmp_path: Path, content: str, header: str) -> None:
 
 
 def test_csv_short_and_long_rows_lose_nothing(tmp_path: Path) -> None:
-    markdown = convert(write(tmp_path / "r.csv", "a,b\n1\n1,2,3\n")).markdown
+    markdown = convert(write(tmp_path / "r.csv", "a,b\n1\n1,2,3\n")).raw_markdown
     assert markdown.splitlines()[2:] == ["| 1 |  |  |", "| 1 | 2 | 3 |"]
 
 
@@ -278,10 +343,21 @@ def test_json_text_is_kept_verbatim_and_fence_is_safe(tmp_path: Path) -> None:
     assert convert(write(tmp_path / "j.json", text)).markdown == f"````json\n{text}\n````\n"
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="deep recursion aborts on Windows")
 def test_absurdly_nested_json_fails_cleanly(tmp_path: Path) -> None:
-    with pytest.raises(ConversionError):
+    with pytest.raises(ConversionError, match="500 levels"):
         convert(write(tmp_path / "deep.json", "[" * 200_000 + "]" * 200_000))
+
+
+def test_brackets_inside_json_strings_are_not_nesting(tmp_path: Path) -> None:
+    text = json.dumps(["[" * 2000, '\\"' + "{" * 2000])
+    assert text in convert(write(tmp_path / "s.json", text)).markdown
+
+
+def test_windows_line_endings_in_html(tmp_path: Path) -> None:
+    html = "<p>hi</p>\r\n<pre><code>a\r\n\r\nb\r\n</code></pre>\r\n<p>x\r\ny</p>"
+    markdown = convert(write(tmp_path / "w.html", html)).markdown
+    assert "\r" not in markdown
+    assert "```\na\n\nb\n```" in markdown
 
 
 @pytest.mark.slow

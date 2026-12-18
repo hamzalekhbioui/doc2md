@@ -6,12 +6,9 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Final, Protocol
+from typing import Protocol
 
 from doc2md.models import ConvertOptions, DocumentFormat
-
-IMAGE_PLACEHOLDER: Final = "embedded-image-omitted"
-"""Link target standing in for an image that exists only inside the source document."""
 
 
 @dataclass(frozen=True, slots=True)

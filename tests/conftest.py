@@ -3,8 +3,15 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 
 from tests.fixtures.generate import generate_all
+
+# Deadlines make slow CI machines fail at random. For a thorough search, run:
+#   uv run pytest --hypothesis-profile=thorough tests/unit/test_optimizer.py
+settings.register_profile("default", deadline=None)
+settings.register_profile("thorough", deadline=None, max_examples=8000)
+settings.load_profile("default")
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:

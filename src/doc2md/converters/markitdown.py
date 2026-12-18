@@ -15,8 +15,10 @@ from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, Final
 
-from doc2md.converters.base import IMAGE_PLACEHOLDER, ConverterOutput
+from doc2md.converters.base import ConverterOutput
+from doc2md.converters.pdf_tables import extract_page_with_tables
 from doc2md.exceptions import ConversionError, CorruptDocumentError
+from doc2md.markdown import IMAGE_PLACEHOLDER, normalize_newlines
 from doc2md.models import ConvertOptions, DocumentFormat
 
 if TYPE_CHECKING:
@@ -31,6 +33,9 @@ _DOCX_STYLE_MAP: Final = "p[style-name='Title'] => h1:fresh"
 _DATA_URI_IMAGE: Final = re.compile(r"(!\[[^\]]*\]\()data:[^)\s]*\)", re.IGNORECASE)
 _PPTX_IMAGE: Final = re.compile(r"^(!\[[^\]]*\]\()\w*\.jpg\)$", re.MULTILINE)
 _DROPPED_LINK: Final = re.compile(r"^(?:mailto:|tel:|ftp://)", re.IGNORECASE)
+
+# PDF operators that stroke or fill a shape. Text may contain them too, which is harmless.
+_PAINT_OPERATOR: Final = re.compile(rb"(?:^|\s)(?:[SsF]|[fBb]\*?)(?=\s|$)")
 
 # Below this many visible characters per page, a PDF is probably scanned images.
 _MIN_CHARS_PER_PAGE: Final = 25
@@ -111,7 +116,7 @@ def _extract(data: bytes, doc_format: DocumentFormat) -> tuple[str, str | None, 
     # Plain UserWarnings are MarkItDown reporting degraded output; subclasses are noise.
     notes = [str(w.message) for w in caught if w.category is UserWarning]
     title = result.title.strip() if result.title else None
-    return result.markdown, title or None, notes
+    return normalize_newlines(result.markdown), title or None, notes
 
 
 def _repair_html(data: bytes, charset: str | None) -> bytes:
@@ -161,10 +166,13 @@ def _convert_pdf(data: bytes) -> ConverterOutput:
             writer = PdfWriter()
             writer.add_page(page)
             writer.write(single)
-            image_pages += _has_image(page)
+            image_pages += _has_xobject(page, "/Image")
+            may_have_borders = _has_drawings(page)
         except (PyPdfError, ValueError, TypeError, KeyError, AttributeError) as exc:
             raise CorruptDocumentError(f"Page {number} is damaged and cannot be read.") from exc
-        text, _, _ = _extract(single.getvalue(), DocumentFormat.PDF)
+        text = extract_page_with_tables(single.getvalue()) if may_have_borders else None
+        if text is None:
+            text, _, _ = _extract(single.getvalue(), DocumentFormat.PDF)
         pages.append(text.replace("\f", "").strip())
     return ConverterOutput(
         pages=tuple(pages), title=_pdf_title(reader), warnings=pdf_warnings(pages, image_pages)
@@ -179,12 +187,20 @@ def _pdf_title(reader: PdfReader) -> str | None:
     return title.strip() or None if title else None
 
 
-def _has_image(page: PageObject) -> bool:
+def _has_drawings(page: PageObject) -> bool:
+    """Cheaply rule out table borders, as looking for them means parsing the page twice."""
+    contents = page.get_contents()
+    if contents is not None and _PAINT_OPERATOR.search(contents.get_data()):
+        return True
+    return _has_xobject(page, "/Form")  # nested content that may contain drawings
+
+
+def _has_xobject(page: PageObject, subtype: str) -> bool:
     resources = page.get("/Resources")
     xobjects = resources.get_object().get("/XObject") if resources is not None else None
     if xobjects is None:
         return False
-    return any(x.get_object().get("/Subtype") == "/Image" for x in xobjects.get_object().values())
+    return any(x.get_object().get("/Subtype") == subtype for x in xobjects.get_object().values())
 
 
 def pdf_warnings(pages: Sequence[str], image_pages: int) -> tuple[str, ...]:

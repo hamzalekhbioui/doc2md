@@ -14,6 +14,7 @@ from charset_normalizer import from_bytes
 
 from doc2md.converters.base import ConverterOutput, render_table
 from doc2md.exceptions import ConversionError, CorruptDocumentError
+from doc2md.markdown import normalize_newlines
 from doc2md.models import ConvertOptions, DocumentFormat
 
 # UTF-32-LE starts with the UTF-16-LE mark, so it has to be tested first.
@@ -26,13 +27,17 @@ _BOM_ENCODINGS: Final = (
 )
 # Accented letters and punctuation of Western European languages. Icelandic letters are
 # left out on purpose: in Cyrillic text misread as cp1252 they are everywhere.
-_WESTERN_CHARS: Final = frozenset(  # look-alike punctuation is intended
+_WESTERN_CHARS: Final = frozenset(
     "àâäáãåæçéèêëîïíìñôöóòõøœùûüúÿßÀÂÄÁÃÅÆÇÉÈÊËÎÏÍÌÑÔÖÓÒÕØŒÙÛÜÚŸ"
-    "‘’‚“”„«»‹›–—…•·€£¥§©®™°ºª¿¡²½¼¾±×´\u00a0"  # noqa: RUF001
+    "‘’‚“”„«»‹›–—…•·€£¥§©®™°ºª¿¡²½¼¾±×´\u00a0"
 )
 # Comma first: it wins ties.
 _CSV_DELIMITERS: Final = (",", ";", "\t", "|")
 _CSV_SAMPLE_ROWS: Final = 50
+
+_MAX_JSON_DEPTH: Final = 500
+# Strings are matched whole so that brackets inside them are not counted.
+_JSON_STRUCTURE: Final = re.compile(r'"(?:[^"\\]|\\.)*"|[\[\]{}]', re.DOTALL)
 
 
 class TextConverter:
@@ -54,7 +59,7 @@ class TextConverter:
         if doc_format is DocumentFormat.CSV:
             text = _csv_to_table(text)
         else:
-            text = text.replace("\r\n", "\n").replace("\r", "\n")
+            text = normalize_newlines(text)
             if doc_format is DocumentFormat.JSON:
                 text = _fence_json(text)
         return ConverterOutput(text=text, warnings=warnings)
@@ -142,15 +147,32 @@ def _detect_delimiter(text: str) -> str:
     return max(_CSV_DELIMITERS, key=score)
 
 
+def _nesting_exceeds(text: str, limit: int) -> bool:
+    if text.count("[") + text.count("{") <= limit:
+        return False
+    depth = 0
+    for match in _JSON_STRUCTURE.finditer(text):
+        part = match.group()
+        if part in "[{":
+            depth += 1
+            if depth > limit:
+                return True
+        elif part in "]}":
+            depth -= 1
+    return False
+
+
 def _fence_json(text: str) -> str:
+    # Checked up front: on some platforms the parser overflows the C stack on hostile
+    # input, which kills the process instead of raising RecursionError.
+    if _nesting_exceeds(text, _MAX_JSON_DEPTH):
+        raise ConversionError(f"JSON is nested more than {_MAX_JSON_DEPTH} levels deep.")
     try:
         json.loads(text)
     except json.JSONDecodeError as exc:
         raise CorruptDocumentError(
             f"Invalid JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}."
         ) from exc
-    except RecursionError as exc:
-        raise ConversionError("JSON is nested too deeply.") from exc
     # A fence must be longer than any backtick run inside it.
     longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
     fence = "`" * max(3, longest + 1)

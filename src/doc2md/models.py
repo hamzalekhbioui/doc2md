@@ -44,10 +44,7 @@ class ConvertOptions(_Frozen):
     """Options controlling a single conversion."""
 
     optimize: bool = True
-    """Run the conservative Markdown optimizer on the converter output.
-
-    Not implemented yet: has no effect until the optimizer lands in Phase 3.
-    """
+    """Run the conservative Markdown optimizer on the converter output."""
 
     pdf_engine: PdfEngine = "auto"
     """Which PDF backend to use."""
@@ -57,6 +54,52 @@ class ConvertOptions(_Frozen):
 
     max_file_size: PositiveInt = DEFAULT_MAX_FILE_SIZE
     """Reject inputs larger than this many bytes."""
+
+
+class OptimizationRule(StrEnum):
+    """The kinds of change the optimizer makes."""
+
+    PAGE_FURNITURE = "page-furniture"
+    """A repeated page header, footer or page number was removed."""
+    EMBEDDED_IMAGE = "embedded-image"
+    """Base64 image data was replaced by a placeholder."""
+    BULLET = "bullet"
+    EMPTY_HEADING = "empty-heading"
+    EMPTY_TABLE_ROW = "empty-table-row"
+    TABLE_HEADER = "table-header"
+    """The first row was promoted to replace an empty table header."""
+    TABLE_PADDING = "table-padding"
+    TRAILING_WHITESPACE = "trailing-whitespace"
+    HORIZONTAL_RULE = "horizontal-rule"
+    BLANK_LINE = "blank-line"
+
+
+class RemovedText(_Frozen):
+    """One piece of text the optimizer took out."""
+
+    rule: OptimizationRule
+    page: int | None
+    """Page it was on, for documents with pages."""
+    text: str
+    """The removed text, shortened if it is very long (embedded images)."""
+
+
+class OptimizationReport(_Frozen):
+    """Everything the optimizer changed."""
+
+    chars_before: NonNegativeInt
+    chars_after: NonNegativeInt
+    changes: dict[OptimizationRule, int] = Field(default_factory=dict)
+    """How many times each rule was applied. Most rules only affect layout."""
+    removed: tuple[RemovedText, ...] = ()
+    """Every removal of actual text, so it can be reviewed."""
+
+
+class OptimizedMarkdown(_Frozen):
+    """Result of optimizing existing Markdown."""
+
+    markdown: str
+    report: OptimizationReport
 
 
 class ConversionResult(_Frozen):
@@ -75,6 +118,9 @@ class ConversionResult(_Frozen):
     markdown: str
     raw_markdown: str
     optimized: bool
+
+    optimization: OptimizationReport | None = None
+    """What the optimizer changed, or ``None`` if it did not run."""
 
     title: str | None = None
     page_count: NonNegativeInt | None = None

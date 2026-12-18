@@ -13,11 +13,13 @@ Page 1 of 3
 ACME Corp Confidential
 Section 2
 Body text of section 2, café.
-| Endpoint | Method | Limit   |
-| -------- | ------ | ------- |
-| /charge  | POST   | 100/min |
-| /refund  | POST   | 20/min  |
-| /status  | GET    | 600/min |
+
+| Endpoint | Method | Limit |
+| --- | --- | --- |
+| /charge | POST | 100/min |
+| /refund | POST | 20/min |
+| /status | GET | 600/min |
+
 Page 2 of 3
 
 <!-- page 3 -->

@@ -16,7 +16,15 @@ from doc2md.exceptions import (
     TokenizerUnavailableError,
     UnsupportedFormatError,
 )
-from doc2md.models import ConversionResult, ConvertOptions, DocumentFormat
+from doc2md.models import (
+    ConversionResult,
+    ConvertOptions,
+    DocumentFormat,
+    OptimizationReport,
+    OptimizationRule,
+    OptimizedMarkdown,
+)
+from doc2md.optimizer import optimize
 
 __version__ = "0.1.0.dev0"
 
@@ -33,10 +41,14 @@ __all__ = [
     "InputFileNotFoundError",
     "MissingDependencyError",
     "OptimizationIntegrityError",
+    "OptimizationReport",
+    "OptimizationRule",
+    "OptimizedMarkdown",
     "OutputError",
     "OutputExistsError",
     "TokenizerUnavailableError",
     "UnsupportedFormatError",
     "__version__",
     "convert",
+    "optimize",
 ]
