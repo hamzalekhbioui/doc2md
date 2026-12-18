@@ -30,6 +30,10 @@ jobs:
       - run: uv run mypy
 
   test:
+    env:
+      # Keep the output and the traceback when a native library crashes the process.
+      PYTHONFAULTHANDLER: "1"
+      PYTHONUNBUFFERED: "1"
     name: Test (py${{ matrix.python }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -61,8 +65,30 @@ jobs:
           {
             grep -E '^(FAILED|ERROR|E  )' pytest.log | head -n 30 || true
             grep -A 40 'Fatal Python error' pytest.log || true
+            tail -n 5 pytest.log
           } | awk '{ gsub(/%/, "%25"); printf "%s%%0A", $0 }' | sed 's/^/::error title=Test failure::/'
           echo
+      - name: Find the library that crashes
+        # Temporary: macOS jobs end with a segmentation fault, cause still unknown.
+        if: failure() && runner.os == 'macOS'
+        shell: bash
+        run: |
+          try() {
+            code=0
+            uv run --no-sync "$@" > try.log 2>&1 || code=$?
+            echo "::notice title=exit $code::$* %0A$(tail -n 15 try.log | tr '\n' '~' | sed 's/%/%25/g; s/~/%0A/g')"
+          }
+          echo '<p>hello</p>' > page.html
+          echo 'hello' > page.txt
+          try python -c "import onnxruntime"
+          try python -c "import magika"
+          try python -c "import pdfplumber, pypdf, cryptography"
+          try python -c "import lxml.etree, docx, pptx, openpyxl"
+          try python -c "import tiktoken"
+          try doc2md convert page.txt --stdout
+          try doc2md convert page.html --stdout
+          try pytest -q tests/unit
+          try pytest -q tests/integration
 
   build:
     name: Build & smoke-test package

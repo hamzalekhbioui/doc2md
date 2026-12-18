@@ -3,49 +3,55 @@
 Convert documents into clean, structured Markdown for AI coding agents, **locally**.
 
 
-
-## Why
-
-AI assistants such as Claude Code, Cursor and Copilot work best with plain, well-structured
-text. PDFs, Word files, spreadsheets and slide decks carry layout noise: repeated
-headers and footers, page numbers, excess whitespace. `doc2md` will:
-
-- convert PDF, DOCX, XLSX, PPTX, HTML, TXT, CSV and JSON to Markdown;
-- remove noise **conservatively**: content fidelity comes before token savings, and
-  every removal is recorded;
-- report **measured** token estimates before and after optimization (estimates for a
-  named tokenizer encoding, not exact counts for every model);
-- run entirely offline: no API keys, no LLM calls, no telemetry.
-
 ## Usage
 
-Conversion works today from Python:
+### Command line
+
+```bash
+doc2md convert report.pdf                 # writes report.md
+doc2md convert report.pdf -o out/r.md     # choose the output file
+doc2md convert report.pdf --stdout | less # print instead of writing
+doc2md convert report.pdf --report        # show what the optimizer removed
+doc2md convert report.pdf --raw           # skip the optimizer
+
+doc2md optimize notes.md                  # writes notes.optimized.md
+doc2md optimize notes.md --in-place       # replaces notes.md
+
+doc2md analyze report.pdf                 # tokens before and after optimization
+doc2md analyze report.pdf --json
+doc2md formats                            # supported formats and their engines
+```
+
+Existing files are never overwritten without `--force`. Messages and warnings go to stderr,
+so output can be piped. Exit codes: 0 success, 1 error, 2 wrong usage.
+
+Converting whole folders (`doc2md batch`) is planned.
+
+### Python
 
 ```python
 from doc2md import convert
 
-result = convert("specification.pdf")                    # nothing is written to disk
+result = convert("specification.pdf")                   
 print(result.markdown)
-print(result.warnings)                                   # anything that was left out
+print(result.warnings)                                   
 
-convert("specification.pdf", output="specification.md")  # writes the file
+convert("specification.pdf", output="specification.md")  
 ```
 
 ### Optimization
-
-`convert()` removes layout noise by default and records every piece of text it takes out:
 
 ```python
 from doc2md import convert, optimize
 
 result = convert("report.pdf")
-result.markdown                # optimized
-result.raw_markdown            # exactly what the converter extracted
+result.markdown               
+result.raw_markdown              
 for item in result.optimization.removed:
     print(item.page, item.rule, item.text)
 
-convert("report.pdf", optimize=False)        # skip it
-optimize(existing_markdown).markdown         # any Markdown text
+convert("report.pdf", optimize=False)        
+optimize(existing_markdown).markdown         
 ```
 
 - Repeated page headers and footers are kept once and removed from later pages. Page
@@ -88,16 +94,6 @@ of its own. How much is saved depends on the document: a clean one may save noth
 `o200k_base` it is usually within about 10% for European languages, code and tables, and
 within about 25% for Arabic, Chinese and Japanese. You can also pass your own tokenizer:
 any object with a `name` and a `count(text)` method.
-
-### Command line
-
-Converting from the command line is not available yet. Planned:
-
-```bash
-doc2md convert specification.pdf
-doc2md analyze specification.pdf
-doc2md batch ./documents -o ./markdown --recursive
-```
 
 ## Supported formats
 

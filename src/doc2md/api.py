@@ -9,7 +9,7 @@ from pathlib import Path
 from doc2md import optimizer
 from doc2md.converters import get_converter
 from doc2md.converters.text import decode_text
-from doc2md.exceptions import Doc2MdError
+from doc2md.exceptions import Doc2MdError, OutputError, UnsupportedFormatError
 from doc2md.files import (
     check_destination,
     is_markdown,
@@ -22,6 +22,7 @@ from doc2md.models import (
     DEFAULT_MAX_FILE_SIZE,
     ConversionResult,
     ConvertOptions,
+    OptimizedMarkdown,
     PdfEngine,
     TextSize,
     TokenizerName,
@@ -106,6 +107,67 @@ def convert(  # noqa: PLR0913 - keyword-only options are the public API
     )
 
 
+def optimize_file(
+    source: str | os.PathLike[str],
+    *,
+    output: str | os.PathLike[str] | None = None,
+    overwrite: bool = False,
+    in_place: bool = False,
+    max_file_size: int = DEFAULT_MAX_FILE_SIZE,
+) -> OptimizedMarkdown:
+    """Optimize an existing Markdown file.
+
+    Nothing is written to disk unless ``output`` or ``in_place`` is given.
+
+    Args:
+        source: Path of the Markdown file.
+        output: Where to write the result, if anywhere.
+        overwrite: Allow replacing an existing ``output`` file.
+        in_place: Replace ``source`` itself, unless there is nothing to change.
+        max_file_size: Reject inputs larger than this many bytes.
+
+    Raises:
+        UnsupportedFormatError: The file is not Markdown.
+        Doc2MdError: The file cannot be read, optimized or written.
+    """
+    path = Path(source)
+    if output is not None and in_place:
+        raise ValueError("Use either 'output' or 'in_place', not both.")
+    if not is_markdown(path):
+        raise UnsupportedFormatError("Not a Markdown file (.md or .markdown).", path=path)
+    if output is not None and path.exists():
+        check_destination(output, overwrite=overwrite, source=path)
+
+    original, optimized, warnings = _optimize_source(path, max_file_size)
+    written: Path | None = None
+    if output is not None:
+        written = write_text_atomic(output, optimized.markdown, overwrite=overwrite)
+    elif in_place and optimized.markdown != original:
+        if warnings:
+            # A wrong guess would garble the only copy.
+            raise OutputError(
+                "Not replaced, because the text encoding had to be guessed. "
+                "Write to another file instead.",
+                path=path,
+            )
+        # Resolved, so that a symlink keeps pointing at the updated file.
+        written = write_text_atomic(path.resolve(), optimized.markdown, overwrite=True)
+    return optimized.model_copy(update={"warnings": warnings, "output_path": written})
+
+
+def _optimize_source(
+    path: Path, max_file_size: int
+) -> tuple[str, OptimizedMarkdown, tuple[str, ...]]:
+    """Read and optimize a Markdown file: the original text, the result and warnings."""
+    data = read_markdown_bytes(path, max_size=max_file_size)
+    try:
+        original, warnings = decode_text(data)
+        return original, optimizer.optimize(original), warnings
+    except Doc2MdError as exc:
+        exc.path = exc.path or path
+        raise
+
+
 def analyze(
     source: str | os.PathLike[str],
     *,
@@ -131,13 +193,8 @@ def analyze(
     counter = get_counter(tokenizer, encoding=encoding) if isinstance(tokenizer, str) else tokenizer
     path = Path(source)
     if is_markdown(path):
-        data = read_markdown_bytes(path, max_size=max_file_size)
-        try:
-            original, warnings = decode_text(data)
-            optimized = optimizer.optimize(original).markdown
-        except Doc2MdError as exc:
-            exc.path = exc.path or path
-            raise
+        original, optimized_markdown, warnings = _optimize_source(path, max_file_size)
+        optimized = optimized_markdown.markdown
     else:
         result = convert(path, pdf_engine=pdf_engine, max_file_size=max_file_size)
         original, optimized, warnings = result.raw_markdown, result.markdown, result.warnings

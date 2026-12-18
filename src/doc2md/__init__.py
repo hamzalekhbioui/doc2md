@@ -1,6 +1,6 @@
 """doc2md: convert documents into clean, AI-ready Markdown, locally."""
 
-from doc2md.api import analyze, convert
+from doc2md.api import analyze, convert, optimize_file
 from doc2md.exceptions import (
     ConversionError,
     CorruptDocumentError,
@@ -54,4 +54,5 @@ __all__ = [
     "analyze",
     "convert",
     "optimize",
+    "optimize_file",
 ]

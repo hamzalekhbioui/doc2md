@@ -51,7 +51,8 @@ def optimize(markdown: str) -> OptimizedMarkdown:
         OptimizationIntegrityError: A pass lost content. This would be a bug in doc2md.
     """
     source = normalize_newlines(markdown)
-    document, edits = _run(_split_pages(parse(source)))
+    # The final newline ends the last line; it is not an extra blank line.
+    document, edits = _run(_split_pages(parse(source.removesuffix("\n"))))
     sections = []
     for page in document:
         if page.number is not None:
@@ -121,7 +122,19 @@ def _split_pages(blocks: list[Block]) -> Document:
             current.append(block)
             continue
         if number is not None or any(b.kind is not Kind.BLANK for b in current):
-            pages.append(Page(number, tuple(current)))
+            pages.append(Page(number, _without_separators(current, number, is_last=False)))
         number, current = marker, []
-    pages.append(Page(number, tuple(current)))
+    pages.append(Page(number, _without_separators(current, number, is_last=True)))
     return tuple(pages)
+
+
+def _without_separators(
+    blocks: list[Block], number: int | None, *, is_last: bool
+) -> tuple[Block, ...]:
+    """Drop the blank line next to each page marker, so it isn't reported as noise."""
+    trimmed = list(blocks)
+    if trimmed and number is not None and trimmed[0].kind is Kind.BLANK:
+        trimmed[0] = Block(Kind.BLANK, trimmed[0].lines[1:])
+    if trimmed and not is_last and trimmed[-1].kind is Kind.BLANK:
+        trimmed[-1] = Block(Kind.BLANK, trimmed[-1].lines[1:])
+    return tuple(block for block in trimmed if block.lines)

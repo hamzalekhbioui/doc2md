@@ -220,6 +220,13 @@ def test_tables_and_code_at_the_page_edge_are_kept() -> None:
     assert paged(*pages) == pages
 
 
+def test_clean_paged_file_reports_no_changes() -> None:
+    text = "Intro\n\n<!-- page 1 -->\n\na\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n\nb\n"
+    result = optimize(text)
+    assert result.markdown == text
+    assert result.report.changes == {}
+
+
 def test_page_markers_in_saved_files_are_understood() -> None:
     text = "\n\n".join(f"<!-- page {n} -->\n\nHead\n\nText {n}a" for n in (1, 2, 3))
     assert clean(text) == (
@@ -277,7 +284,9 @@ def test_parsing_is_lossless(text: str) -> None:
 @given(ANY_TEXT)
 def test_optimizing_twice_changes_nothing(text: str) -> None:
     once = clean(text)
-    assert clean(once) == once
+    again = optimize(once)
+    assert again.markdown == once
+    assert again.report.changes == {}
 
 
 @given(PAGES)

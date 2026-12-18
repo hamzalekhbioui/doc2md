@@ -115,12 +115,28 @@ class OptimizationReport(_Frozen):
     removed: tuple[RemovedText, ...] = ()
     """Every removal of actual text, so it can be reviewed."""
 
+    def __str__(self) -> str:
+        if not self.changes:
+            return "Nothing to optimize."
+        lines = [f"{count:>6}  {rule.replace('-', ' ')}" for rule, count in self.changes.items()]
+        if self.removed:
+            lines += ["", "Removed text:"]
+            lines += [
+                f"  {f'page {item.page}: ' if item.page is not None else ''}{item.text}"
+                for item in self.removed
+            ]
+        return "\n".join(["Changes:", *lines])
+
 
 class OptimizedMarkdown(_Frozen):
     """Result of optimizing existing Markdown."""
 
     markdown: str
     report: OptimizationReport
+    warnings: tuple[str, ...] = ()
+    """Problems reading the source file, when it was read from disk."""
+    output_path: Path | None = None
+    """Where the result was written, or ``None`` if nothing was written."""
 
 
 class ConversionResult(_Frozen):

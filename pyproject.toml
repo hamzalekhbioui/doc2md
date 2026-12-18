@@ -36,7 +36,7 @@ dependencies = [
     "pydantic>=2.7,<3",
     "pypdf>=6,<7",
     "tiktoken>=0.12,<1",
-    "typer>=0.15,<1",
+    "typer>=0.20,<1",
 ]
 
 [project.scripts]
@@ -105,9 +105,14 @@ select = [
 allowed-confusables = ["–", "‘", "’", "‚", "‹", "›", "×", "´", "⁃", "，"]
 
 [tool.ruff.lint.per-file-ignores]
+"src/doc2md/cli.py" = [
+    "PLR0913", # one parameter per command-line option
+    "PLR0917",
+]
 "tests/**" = [
     "S101",    # assert is how pytest works
     "S106",    # test passwords are not secrets
+    "S603",    # subprocesses only run doc2md itself
     "PLR2004", # magic values are fine in assertions
 ]
 

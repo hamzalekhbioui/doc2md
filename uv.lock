@@ -598,7 +598,7 @@ requires-dist = [
     { name = "pymupdf4llm", marker = "extra == 'pymupdf'", specifier = ">=0.3.4,<0.4" },
     { name = "pypdf", specifier = ">=6,<7" },
     { name = "tiktoken", specifier = ">=0.12,<1" },
-    { name = "typer", specifier = ">=0.15,<1" },
+    { name = "typer", specifier = ">=0.20,<1" },
 ]
 provides-extras = ["pymupdf"]
 

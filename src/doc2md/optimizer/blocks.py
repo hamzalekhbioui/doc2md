@@ -52,6 +52,8 @@ def is_table_delimiter(line: str) -> bool:
 
 def parse(text: str) -> list[Block]:
     """Split ``text`` into blocks. ``render(parse(text)) == text`` always holds."""
+    if not text:
+        return []
     lines = text.split("\n")
     blocks: list[Block] = []
     position = _front_matter_end(lines)

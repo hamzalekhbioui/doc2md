@@ -247,6 +247,11 @@ def check_destination(
     return dest
 
 
+def default_optimized_path(source: Path) -> Path:
+    """Return the default output for optimizing ``notes.md``: ``notes.optimized.md``."""
+    return source.with_suffix(f".optimized{source.suffix}")
+
+
 def write_text_atomic(
     destination: str | os.PathLike[str], text: str, *, overwrite: bool = False
 ) -> Path:
@@ -254,7 +259,8 @@ def write_text_atomic(
 
     The text goes to a temporary file in the same directory, which is then renamed over
     the destination, so readers never see a half-written file. Missing parent
-    directories are created. Bytes are written as-is (no newline translation).
+    directories are created. Bytes are written as-is (no newline translation). A replaced
+    file keeps its permissions.
 
     The existence check and the rename are separate steps, so ``overwrite=False`` is a
     safety net against mistakes, not a guarantee against concurrent writers.
@@ -289,6 +295,8 @@ def write_text_atomic(
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
+        if dest.exists():
+            tmp.chmod(dest.stat().st_mode & 0o777)
         tmp.replace(dest)
     except OSError as exc:
         tmp.unlink(missing_ok=True)
