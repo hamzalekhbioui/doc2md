@@ -1,8 +1,7 @@
 """Reads PDF pages that contain tables with drawn borders.
 
-MarkItDown guesses tables from word positions and misses many, in which case the cells
-come out column by column and rows can no longer be told apart. Where borders are drawn,
-there is no need to guess.
+Plain text extraction lists the cells of a table column by column, so rows can no longer
+be told apart. Where borders are drawn, the table can be read reliably.
 """
 
 from __future__ import annotations
@@ -22,7 +21,7 @@ _MIN_COLUMNS: Final = 2
 _MIN_FILLED: Final = 0.5
 """Grids emptier than this are more likely charts or drawings."""
 _MAX_CHARS: Final = 100_000
-"""Leave absurdly dense pages to MarkItDown, which enforces its own limits."""
+"""Leave absurdly dense pages to the text extraction, which enforces its own limits."""
 
 
 def extract_page_with_tables(data: bytes) -> str | None:
@@ -40,7 +39,7 @@ def extract_page_with_tables(data: bytes) -> str | None:
                 if rows is not None:
                     tables.append((table.bbox, rows))
             return _interleave(page, tables) if tables else None
-    except Exception:  # this is an improvement over MarkItDown, never a reason to fail
+    except Exception:  # this is an improvement over plain text, never a reason to fail
         return None
 
 

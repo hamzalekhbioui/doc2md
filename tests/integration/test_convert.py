@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import zipfile
 from importlib.util import find_spec
 from pathlib import Path
 
 import docx
 import openpyxl
+import pptx
 import pymupdf
 import pytest
 from tests.fixtures.generate import HEADER, make_pdf
@@ -135,6 +137,20 @@ def test_pdf_pages(samples: Path, engine: PdfEngine) -> None:
     assert "<!--" not in without.markdown
 
 
+@pytest.mark.parametrize("engine", ENGINES)
+def test_two_column_pages_do_not_mix_the_columns(tmp_path: Path, engine: PdfEngine) -> None:
+    # MarkItDown's own table detection mistakes this layout for a table.
+    document = pymupdf.open()
+    page = document.new_page()
+    for side, x in (("L", 60), ("R", 312)):
+        words = " ".join(f"{side}{n}{'abcdefghi'[: n * 7 % 10]}" for n in range(1, 151))
+        page.insert_textbox((x, 80, x + 200, 780), words, fontsize=11, align=3)
+    document.save(tmp_path / "paper.pdf")
+    markdown = convert(tmp_path / "paper.pdf", pdf_engine=engine).markdown
+    assert "|" not in markdown
+    assert "".join(re.findall(r"([LR])\d+", markdown)) == "L" * 150 + "R" * 150
+
+
 def draw_table(page: pymupdf.Page, top: int, rows: list[list[str]]) -> None:
     for r, row in enumerate(rows):
         for c, value in enumerate(row):
@@ -147,7 +163,7 @@ def test_ruled_pdf_tables_keep_their_rows_and_position(tmp_path: Path) -> None:
     document = pymupdf.open()
     page = document.new_page()
     page.insert_text((72, 80), "Above both tables.")
-    # Two rows only: MarkItDown alone would list this column by column.
+    # Plain text extraction would list these column by column.
     draw_table(page, 100, [["Key", "Value"], ["a|b", "1"]])
     page.insert_text((72, 200), "Between the tables.")
     draw_table(page, 220, [["Name", "Size", ""], ["x", "", "9 MB"]])
@@ -369,3 +385,20 @@ def test_large_pdf(tmp_path: Path) -> None:
     result = convert(tmp_path / "big.pdf", pdf_engine="markitdown")
     assert result.page_count == 300
     assert "Unique marker 299" in result.markdown
+
+
+def test_smartart_and_empty_documents_warn(samples: Path, tmp_path: Path) -> None:
+    deck = tmp_path / "smart.pptx"
+    shutil.copy(samples / "sample.pptx", deck)
+    with zipfile.ZipFile(deck, "a") as archive:
+        archive.writestr("ppt/diagrams/data1.xml", "<x/>")
+    assert "1 SmartArt diagram(s) were not converted." in convert(deck).warnings
+
+    empty = "No text was found in the document."
+    blank = pptx.Presentation()
+    blank.slides.add_slide(blank.slide_layouts[6])
+    blank.save(str(tmp_path / "blank.pptx"))
+    assert empty in convert(tmp_path / "blank.pptx").warnings
+    docx.Document().save(str(tmp_path / "blank.docx"))
+    assert empty in convert(tmp_path / "blank.docx").warnings
+    assert empty not in convert(samples / "sample.pptx").warnings

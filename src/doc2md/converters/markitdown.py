@@ -32,6 +32,8 @@ _DOCX_STYLE_MAP: Final = "p[style-name='Title'] => h1:fresh"
 # name it invents from the shape name.
 _DATA_URI_IMAGE: Final = re.compile(r"(!\[[^\]]*\]\()data:[^)\s]*\)", re.IGNORECASE)
 _PPTX_IMAGE: Final = re.compile(r"^(!\[[^\]]*\]\()\w*\.jpg\)$", re.MULTILINE)
+_HTML_COMMENT: Final = re.compile(r"<!--.*?-->", re.DOTALL)
+_DIAGRAM_PART: Final = re.compile(r"(?:word|ppt)/diagrams/data\d*\.xml")
 _DROPPED_LINK: Final = re.compile(r"^(?:mailto:|tel:|ftp://)", re.IGNORECASE)
 
 # PDF operators that stroke or fill a shape. Text may contain them too, which is harmless.
@@ -66,6 +68,10 @@ class MarkItDownConverter:
             notes.append(f"{images} embedded image(s) were replaced with placeholders.")
         if doc_format is DocumentFormat.DOCX and _has_comments(data):
             notes.append("Reviewer comments were not converted.")
+        if doc_format is not DocumentFormat.HTML and (diagrams := _count_diagrams(data)):
+            notes.append(f"{diagrams} SmartArt diagram(s) were not converted.")
+        if not _HTML_COMMENT.sub("", markdown).strip():  # slide markers are comments
+            notes.append("No text was found in the document.")
         return ConverterOutput(text=markdown.strip(), title=title, warnings=tuple(notes))
 
 
@@ -76,7 +82,6 @@ def _extract(data: bytes, doc_format: DocumentFormat) -> tuple[str, str | None, 
     from markitdown.converters import (  # noqa: PLC0415
         DocxConverter,
         HtmlConverter,
-        PdfConverter,
         PptxConverter,
     )
 
@@ -90,18 +95,15 @@ def _extract(data: bytes, doc_format: DocumentFormat) -> tuple[str, str | None, 
             utf8 = StreamInfo(extension=".html", charset="utf-8", url=stream_info.url)
             return super().convert(BytesIO(html), utf8, **kwargs)
 
-    backend: DocxConverter | PptxConverter | HtmlConverter | PdfConverter
-    match doc_format:
-        case DocumentFormat.HTML:
-            backend = SafeHtmlConverter()
-        case DocumentFormat.PDF:
-            backend = PdfConverter()
-        case _:
-            office = DocxConverter if doc_format is DocumentFormat.DOCX else PptxConverter
-            backend = office()
-            # Both render tables through this internal HTML step. It is a private
-            # attribute; the golden tests fail if a MarkItDown update moves it.
-            backend._html_converter = SafeHtmlConverter()
+    backend: DocxConverter | PptxConverter | HtmlConverter
+    if doc_format is DocumentFormat.HTML:
+        backend = SafeHtmlConverter()
+    else:
+        office = DocxConverter if doc_format is DocumentFormat.DOCX else PptxConverter
+        backend = office()
+        # Both render tables through this internal HTML step. It is a private
+        # attribute; the golden tests fail if a MarkItDown update moves it.
+        backend._html_converter = SafeHtmlConverter()
     extra = {"style_map": _DOCX_STYLE_MAP} if doc_format is DocumentFormat.DOCX else {}
     try:
         with warnings.catch_warnings(record=True) as caught:
@@ -139,8 +141,9 @@ def _repair_html(data: bytes, charset: str | None) -> bytes:
 def _convert_pdf(data: bytes) -> ConverterOutput:
     """Convert page by page.
 
-    MarkItDown returns a PDF as one string and drops the page breaks as soon as it finds
-    a table, so each page is handed over as its own single-page document.
+    Tables are only recognized by their drawn borders. MarkItDown's ``PdfConverter`` also
+    guesses them from word positions, which turns two-column pages into tables that mix
+    both columns. So this uses only its text extraction, which reads column by column.
     """
     from pypdf import PdfReader, PdfWriter  # noqa: PLC0415
     from pypdf.errors import PyPdfError  # noqa: PLC0415
@@ -172,11 +175,22 @@ def _convert_pdf(data: bytes) -> ConverterOutput:
             raise CorruptDocumentError(f"Page {number} is damaged and cannot be read.") from exc
         text = extract_page_with_tables(single.getvalue()) if may_have_borders else None
         if text is None:
-            text, _, _ = _extract(single.getvalue(), DocumentFormat.PDF)
+            text = _extract_pdf_text(single)
         pages.append(text.replace("\f", "").strip())
     return ConverterOutput(
         pages=tuple(pages), title=_pdf_title(reader), warnings=pdf_warnings(pages, image_pages)
     )
+
+
+def _extract_pdf_text(data: BytesIO) -> str:
+    # Private, but unlike pdfminer itself it limits the memory a hostile file can use.
+    from markitdown.converter_utils._pdf import extract_text  # noqa: PLC0415
+
+    data.seek(0)
+    try:
+        return normalize_newlines(extract_text(data))
+    except Exception as exc:
+        raise ConversionError(f"Could not extract the document: {exc}") from exc
 
 
 def _pdf_title(reader: PdfReader) -> str | None:
@@ -221,3 +235,8 @@ def _has_comments(data: bytes) -> bool:
         return "word/comments.xml" in archive.namelist() and b"<w:comment " in archive.read(
             "word/comments.xml"
         )
+
+
+def _count_diagrams(data: bytes) -> int:
+    with zipfile.ZipFile(BytesIO(data)) as archive:
+        return sum(_DIAGRAM_PART.fullmatch(name) is not None for name in archive.namelist())

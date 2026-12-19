@@ -13,7 +13,7 @@ requires-python = ">=3.12"
 authors = [{ name = "doc2md contributors" }]
 keywords = ["markdown", "pdf", "docx", "llm", "ai", "converter", "tokens"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
@@ -38,6 +38,10 @@ dependencies = [
     "tiktoken>=0.12,<1",
     "typer>=0.20,<1",
 ]
+
+[project.urls]
+Repository = "https://github.com/hamzalekhbioui/doc2md"
+Issues = "https://github.com/hamzalekhbioui/doc2md/issues"
 
 [project.scripts]
 doc2md = "doc2md.cli:main"

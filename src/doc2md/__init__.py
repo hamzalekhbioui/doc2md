@@ -31,7 +31,7 @@ from doc2md.models import (
 )
 from doc2md.optimizer import optimize
 
-__version__ = "0.1.0.dev0"
+__version__ = "0.1.0"
 
 __all__ = [
     "BatchItem",
