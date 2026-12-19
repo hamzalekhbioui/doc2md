@@ -20,13 +20,15 @@ uv tool install git+https://github.com/hamzalekhbioui/doc2md
 doc2md convert report.pdf            
 doc2md convert report.pdf -o out.md  
 doc2md convert report.pdf --raw      
+doc2md batch docs -o out --recursive
 doc2md optimize notes.md             
 doc2md tokenizer download            
 doc2md analyze report.pdf            
 ```
 
 `convert` and `optimize` don't overwrite an existing output file unless you add `--force`.
-Run `doc2md convert --help` for all options.
+`batch` converts a whole folder: it skips existing files and continues if a document fails.
+Run `doc2md convert --help` or `doc2md batch --help` for all options.
 
 ## Python
 

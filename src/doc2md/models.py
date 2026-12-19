@@ -168,6 +168,78 @@ class ConversionResult(_Frozen):
     """Where the Markdown was written, or ``None`` if it was only returned in memory."""
 
 
+class BatchStatus(StrEnum):
+    """What happened to one document of a batch."""
+
+    CONVERTED = "converted"
+    SKIPPED = "skipped"
+    """The output file already exists and overwriting was not allowed."""
+    FAILED = "failed"
+
+
+class BatchItem(_Frozen):
+    """One document of a batch. The Markdown itself is only on disk."""
+
+    source: Path
+    """The document, or a folder that could not be read."""
+    status: BatchStatus
+    output_path: Path | None = None
+    """The Markdown file, or ``None`` if the document failed."""
+    error: str | None = None
+    warnings: tuple[str, ...] = ()
+
+
+class BatchReport(_Frozen):
+    """The outcome of converting a folder. ``str(report)`` gives a readable summary."""
+
+    source: Path
+    output: Path
+    items: tuple[BatchItem, ...]
+    unsupported: tuple[Path, ...] = ()
+    """Files that were ignored because doc2md can't convert them."""
+    not_attempted: NonNegativeInt = 0
+    """Documents left out because ``fail_fast`` stopped the batch."""
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def converted(self) -> int:
+        """Number of documents converted."""
+        return self._count(BatchStatus.CONVERTED)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def skipped(self) -> int:
+        """Number of documents skipped because their output exists."""
+        return self._count(BatchStatus.SKIPPED)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def failed(self) -> int:
+        """Number of documents that could not be converted."""
+        return self._count(BatchStatus.FAILED)
+
+    def _count(self, status: BatchStatus) -> int:
+        return sum(item.status is status for item in self.items)
+
+    def __str__(self) -> str:
+        counts = (
+            (self.converted, "converted"),
+            (self.skipped, "skipped (output already exists)"),
+            (self.failed, "failed"),
+            (self.not_attempted, "not attempted"),
+            (len(self.unsupported), "ignored (unsupported format)"),
+        )
+        lines = [f"{count:>6}  {label}" for count, label in counts if count]
+        if self.failed:
+            lines += ["", "Failed:"]
+            lines += [
+                f"  {item.source}: {item.error}"
+                for item in self.items
+                if item.status is BatchStatus.FAILED
+            ]
+        return "\n".join(lines) or "No documents found."
+
+
 class TextSize(_Frozen):
     """Size of a piece of Markdown."""
 

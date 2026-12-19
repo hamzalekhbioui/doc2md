@@ -18,7 +18,7 @@ from typing import Annotated
 
 import typer
 
-from doc2md import __version__, api
+from doc2md import __version__, api, batch
 from doc2md.converters import get_converter
 from doc2md.exceptions import Doc2MdError, OutputExistsError
 from doc2md.files import (
@@ -27,7 +27,7 @@ from doc2md.files import (
     default_output_path,
     is_markdown,
 )
-from doc2md.models import PdfEngine, TokenizerName
+from doc2md.models import BatchItem, BatchReport, BatchStatus, PdfEngine, TokenizerName
 from doc2md.tokenizer import DEFAULT_ENCODING, ENCODINGS, download_encoding
 
 app = typer.Typer(
@@ -47,6 +47,8 @@ class ExitCode(IntEnum):
 
     OK = 0
     ERROR = 1
+    PARTIAL_FAILURE = 3
+    """Some documents of a batch failed, but not all."""
 
 
 OutputOption = Annotated[
@@ -60,6 +62,11 @@ ForceOption = Annotated[
 ]
 ReportOption = Annotated[
     bool, typer.Option("--report", help="Show what the optimizer changed and removed.")
+]
+RawOption = Annotated[bool, typer.Option("--raw", help="Skip the optimizer.")]
+PageMarkersOption = Annotated[
+    bool,
+    typer.Option("--page-markers/--no-page-markers", help="Mark where each PDF page starts."),
 ]
 PdfEngineOption = Annotated[
     PdfEngine, typer.Option(help="PDF engine. 'auto' uses pymupdf if it is installed.")
@@ -100,14 +107,11 @@ def _convert(
     file: Annotated[Path, typer.Argument(help="The document to convert.", show_default=False)],
     output: OutputOption = None,
     stdout: StdoutOption = False,
-    raw: Annotated[bool, typer.Option("--raw", help="Skip the optimizer.")] = False,
+    raw: RawOption = False,
     force: ForceOption = False,
     report: ReportOption = False,
     pdf_engine: PdfEngineOption = "auto",
-    page_markers: Annotated[
-        bool,
-        typer.Option("--page-markers/--no-page-markers", help="Mark where each PDF page starts."),
-    ] = True,
+    page_markers: PageMarkersOption = True,
 ) -> None:
     """Convert a document to Markdown.
 
@@ -134,6 +138,79 @@ def _convert(
             _message(str(result.optimization))
         if result.output_path is not None:
             _message(f"Wrote {result.output_path}")
+
+
+@app.command("batch")
+def _batch(
+    ctx: typer.Context,
+    folder: Annotated[Path, typer.Argument(help="The folder with documents.", show_default=False)],
+    output: Annotated[
+        Path,
+        typer.Option("--output", "-o", help="The folder to write to.", show_default=False),
+    ],
+    recursive: Annotated[
+        bool, typer.Option("--recursive", "-r", help="Include subfolders.")
+    ] = False,
+    include: Annotated[
+        list[str] | None,
+        typer.Option(help="Only convert matching files, e.g. '*.pdf'. Can be repeated."),
+    ] = None,
+    force: Annotated[
+        bool, typer.Option("--force", "-f", help="Overwrite existing files, not skip them.")
+    ] = False,
+    fail_fast: Annotated[
+        bool, typer.Option("--fail-fast", help="Stop at the first document that fails.")
+    ] = False,
+    raw: RawOption = False,
+    pdf_engine: PdfEngineOption = "auto",
+    page_markers: PageMarkersOption = True,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the report as JSON.")] = False,
+) -> None:
+    """Convert all documents in a folder.
+
+    Keeps the subfolders, and continues when a document fails. Exits with 3 if some
+    documents failed, and with 1 if all did.
+    """
+
+    def show(item: BatchItem, position: int, total: int) -> None:
+        name = item.source.relative_to(folder)
+        outcome = {
+            BatchStatus.CONVERTED: f"-> {item.output_path}",
+            BatchStatus.SKIPPED: f"skipped, {item.output_path} already exists",
+            BatchStatus.FAILED: f"failed: {item.error}",
+        }[item.status]
+        color = typer.colors.RED if item.status is BatchStatus.FAILED else None
+        typer.secho(f"[{position}/{total}] {name} {outcome}", err=True, fg=color)
+        _print_warnings(item.warnings)
+
+    with _errors_reported(ctx):
+        result = batch.convert_batch(
+            folder,
+            output,
+            recursive=recursive,
+            include=include or (),
+            overwrite=force,
+            fail_fast=fail_fast,
+            optimize=not raw,
+            pdf_engine=pdf_engine,
+            page_markers=page_markers,
+            on_item=show,
+        )
+        if as_json:
+            _print_data(f"{result.model_dump_json(indent=2)}\n")
+        if not result.items:
+            hint = "" if recursive else " Add --recursive to include subfolders."
+            raise Doc2MdError(f"No documents to convert.{hint}", path=folder)
+        _message(f"\n{result}")
+        if result.skipped:
+            _message("\nUse --force to overwrite existing files.")
+        raise typer.Exit(_batch_exit_code(result))
+
+
+def _batch_exit_code(report: BatchReport) -> ExitCode:
+    if not report.failed:
+        return ExitCode.OK
+    return ExitCode.PARTIAL_FAILURE if report.converted or report.skipped else ExitCode.ERROR
 
 
 @app.command("optimize")
