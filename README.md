@@ -7,11 +7,10 @@ Supports PDF, DOCX, XLSX, PPTX, HTML, CSV, JSON and TXT.
 
 ## Install
 
-Requires Python 3.12+. Not on PyPI yet, so install from GitHub with
-[uv](https://docs.astral.sh/uv/):
+Requires Python 3.12+. Install with [uv](https://docs.astral.sh/uv/):
 
 ```bash
-uv tool install git+https://github.com/hamzalekhbioui/doc2md
+uv tool install doc2md-ai
 ```
 
 ## Command line
@@ -32,7 +31,7 @@ Run `doc2md convert --help` or `doc2md batch --help` for all options.
 
 ## Python
 
-To use it in your own project: `uv add git+https://github.com/hamzalekhbioui/doc2md`
+To use it in your own project: `uv add doc2md-ai`
 
 ```python
 from doc2md import convert
