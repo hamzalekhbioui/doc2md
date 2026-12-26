@@ -42,6 +42,9 @@ print(result.warnings)
 ```
 ## Development
 
+See the [compatibility and performance baseline](docs/baseline.md) for the architecture,
+public contracts, benchmark procedure and dependency upgrade checklist.
+
 ```bash
 uv sync --all-extras
 uv run pytest
