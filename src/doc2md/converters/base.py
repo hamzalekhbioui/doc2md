@@ -25,6 +25,8 @@ class ConverterOutput:
     title: str | None = None
     metadata: dict[str, str] = field(default_factory=dict)
     warnings: tuple[str, ...] = ()
+    page_numbers: tuple[int, ...] | None = None
+    """Original one-based PDF numbers for an explicit selection."""
 
 
 class Converter(Protocol):

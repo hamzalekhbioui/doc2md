@@ -15,6 +15,7 @@ class Page:
 
     number: int | None
     blocks: tuple[Block, ...]
+    source_position: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

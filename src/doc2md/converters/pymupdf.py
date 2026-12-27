@@ -12,6 +12,7 @@ from pathlib import Path
 
 from doc2md.converters.base import ConverterOutput
 from doc2md.converters.markitdown import pdf_warnings
+from doc2md.converters.pdf import selected_pages
 from doc2md.exceptions import ConversionError, CorruptDocumentError
 from doc2md.models import ConvertOptions, DocumentFormat
 
@@ -42,12 +43,23 @@ class PyMuPdfConverter:
                     raise ConversionError("The PDF is password-protected.")
                 if document.page_count == 0:
                     raise CorruptDocumentError("The PDF has no readable pages.")
+                numbers = selected_pages(options, document.page_count)
+                indices = [n - 1 for n in numbers] if numbers else None
                 try:
-                    chunks = pymupdf4llm.to_markdown(document, page_chunks=True)
+                    chunks = pymupdf4llm.to_markdown(document, page_chunks=True, pages=indices)
                 except Exception as exc:
                     raise ConversionError(f"Could not extract the PDF: {exc}") from exc
                 title = (document.metadata or {}).get("title") or None
-                image_pages = sum(1 for page in document if page.get_images())
+                image_pages = sum(
+                    1 for i in indices or range(document.page_count) if document[i].get_images()
+                )
 
         pages = tuple(str(chunk["text"]).strip() for chunk in chunks)
-        return ConverterOutput(pages=pages, title=title, warnings=pdf_warnings(pages, image_pages))
+        if numbers and len(pages) != len(numbers):
+            raise ConversionError("The PDF engine did not return every requested page.")
+        return ConverterOutput(
+            pages=pages,
+            title=title,
+            warnings=pdf_warnings(pages, image_pages),
+            page_numbers=numbers,
+        )

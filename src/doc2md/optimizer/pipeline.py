@@ -64,11 +64,28 @@ def optimize(markdown: str) -> OptimizedMarkdown:
     return OptimizedMarkdown(markdown=text, report=_verified_report(source, text, edits))
 
 
-def optimize_pages(pages: Sequence[str]) -> tuple[tuple[str, ...], OptimizationReport]:
+def optimize_pages(
+    pages: Sequence[str], *, numbers: Sequence[int] | None = None, protect_html_tables: bool = False
+) -> tuple[tuple[str, ...], OptimizationReport]:
     """Optimize a paged document; returns as many pages, in the same order."""
     sources = [normalize_newlines(page) for page in pages]
+
+    def blocks_of(text: str) -> tuple[Block, ...]:
+        blocks = parse(text)
+        if protect_html_tables:
+            # A generated HTML table may occupy an entire page. Repeated copies
+            # are data and must never be treated as running headers or footers.
+            return tuple(
+                Block(Kind.PROTECTED, b.lines) if b.lines[0].startswith("<table>") else b
+                for b in blocks
+            )
+        return tuple(blocks)
+
     document, edits = _run(
-        tuple(Page(number, tuple(parse(text))) for number, text in enumerate(sources, start=1))
+        tuple(
+            Page(number, blocks_of(text), number if numbers else None)
+            for number, text in zip(numbers or range(1, len(sources) + 1), sources, strict=True)
+        )
     )
     optimized = tuple(render(page.blocks) for page in document)
     return optimized, _verified_report("\n".join(sources), "\n".join(optimized), edits)

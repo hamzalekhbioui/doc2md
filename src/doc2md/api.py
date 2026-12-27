@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import csv
 import os
 from collections.abc import Sequence
+from io import StringIO
 from pathlib import Path
 
 from doc2md import optimizer
 from doc2md.converters import get_converter
+from doc2md.converters.pdf import Layout, PdfOptions, Tables
 from doc2md.converters.text import decode_text
-from doc2md.exceptions import Doc2MdError, OutputError, UnsupportedFormatError
+from doc2md.exceptions import Doc2MdError, InputError, OutputError, UnsupportedFormatError
 from doc2md.files import (
     check_destination,
     is_markdown,
@@ -22,6 +25,7 @@ from doc2md.models import (
     DEFAULT_MAX_FILE_SIZE,
     ConversionResult,
     ConvertOptions,
+    DocumentFormat,
     OptimizedMarkdown,
     PdfEngine,
     TextSize,
@@ -40,10 +44,16 @@ def convert(  # noqa: PLR0913 - keyword-only options are the public API
     pdf_engine: PdfEngine = "auto",
     page_markers: bool = True,
     max_file_size: int = DEFAULT_MAX_FILE_SIZE,
+    pages: str | None = None,
+    layout: Layout = "standard",
+    tables: Tables = "standard",
+    repair_hyphenation: bool = False,
+    export_tables: str | os.PathLike[str] | None = None,
+    diagnostics: bool = False,
 ) -> ConversionResult:
     """Convert a document to Markdown.
 
-    Nothing is written to disk unless ``output`` is given.
+    Nothing is written to disk unless ``output`` or ``export_tables`` is given.
 
     Args:
         source: Path of the document.
@@ -54,18 +64,32 @@ def convert(  # noqa: PLR0913 - keyword-only options are the public API
         pdf_engine: PDF backend; ``"auto"`` uses the best one installed.
         page_markers: Put ``<!-- page N -->`` before each PDF page.
         max_file_size: Reject inputs larger than this many bytes.
+        pages: PDF source pages such as "1,3-5", in document order.
+        layout: Use "enhanced" for positioned text and heading reconstruction.
+        tables: Use "enhanced" or "html" for advanced PDF table detection.
+        repair_hyphenation: Join probable line-wrapped PDF words.
+        export_tables: Folder for numbered PDF table CSV files.
+        diagnostics: Include per-page PDF details in result metadata.
 
     Raises:
         Doc2MdError: Any failure; see :mod:`doc2md.exceptions` for the specific types.
     """
-    options = ConvertOptions(
+    options = PdfOptions(
         optimize=optimize,
         pdf_engine=pdf_engine,
         page_markers=page_markers,
         max_file_size=max_file_size,
+        pages=pages,
+        layout=layout,
+        tables=tables,
+        repair_hyphenation=repair_hyphenation,
+        export_tables=Path(export_tables) if export_tables is not None else None,
+        diagnostics=diagnostics,
     )
     source_path = Path(source)
     document = validate_input(source_path, max_size=options.max_file_size)
+    if options.enabled and document.format is not DocumentFormat.PDF:
+        raise InputError("PDF extraction options require a PDF file.", path=source_path)
     if output is not None:
         # Fail before a possibly slow conversion, not after it.
         check_destination(output, overwrite=overwrite, source=document.path)
@@ -73,12 +97,20 @@ def convert(  # noqa: PLR0913 - keyword-only options are the public API
     converter = get_converter(document.format, pdf_engine=options.pdf_engine)
     try:
         extracted = converter.convert(document.path, document.format, options)
-        pages = extracted.pages
-        markdown = raw_markdown = _assemble(extracted.text, pages, options)
+        exports: list[list[list[str]]] = []
+        if options.needs_geometry or repair_hyphenation or diagnostics:
+            from doc2md.converters.pdf.enhance import enhance  # noqa: PLC0415
+
+            extracted, exports = enhance(document.path, extracted, options)
+        page_text = extracted.pages
+        numbers = extracted.page_numbers
+        markdown = raw_markdown = _assemble(extracted.text, page_text, options, numbers)
         report = None
-        if options.optimize and pages is not None:
-            pages, report = optimizer.optimize_pages(pages)
-            markdown = _assemble("", pages, options)
+        if options.optimize and page_text is not None:
+            page_text, report = optimizer.optimize_pages(
+                page_text, numbers=numbers, protect_html_tables=options.tables == "html"
+            )
+            markdown = _assemble("", page_text, options, numbers)
         elif options.optimize:
             optimized = optimizer.optimize(raw_markdown)
             markdown, report = optimized.markdown, optimized.report
@@ -88,6 +120,14 @@ def convert(  # noqa: PLR0913 - keyword-only options are the public API
             exc.path = source_path
         raise
 
+    if exports and options.export_tables is not None:
+        _export_tables(
+            source_path,
+            options.export_tables,
+            exports,
+            Path(output) if output is not None else None,
+            overwrite=overwrite,
+        )
     written = (
         write_text_atomic(output, markdown, overwrite=overwrite) if output is not None else None
     )
@@ -105,6 +145,28 @@ def convert(  # noqa: PLR0913 - keyword-only options are the public API
         warnings=extracted.warnings,
         output_path=written,
     )
+
+
+def _export_tables(
+    source: Path,
+    folder: Path,
+    tables: list[list[list[str]]],
+    output: Path | None,
+    *,
+    overwrite: bool,
+) -> None:
+    destinations = [folder / f"{source.stem}-table-{i:03}.csv" for i in range(1, len(tables) + 1)]
+    for path in destinations:
+        check_destination(path, overwrite=overwrite, source=source)
+        if output is not None and (
+            path.resolve().is_relative_to(output.resolve())
+            or output.resolve().is_relative_to(path.resolve())
+        ):
+            raise OutputError("Markdown and table output paths conflict.", path=path)
+    for path, rows in zip(destinations, tables, strict=True):
+        data = StringIO(newline="")
+        csv.writer(data).writerows(rows)
+        write_text_atomic(path, data.getvalue(), overwrite=overwrite)
 
 
 def optimize_file(
@@ -214,11 +276,16 @@ def _measure(text: str, counter: TokenCounter) -> TextSize:
     )
 
 
-def _assemble(text: str, pages: Sequence[str] | None, options: ConvertOptions) -> str:
+def _assemble(
+    text: str,
+    pages: Sequence[str] | None,
+    options: ConvertOptions,
+    numbers: Sequence[int] | None = None,
+) -> str:
     """Join pages (if any) into one document ending in a single newline."""
     if pages is not None:
         sections = []
-        for number, page in enumerate(pages, start=1):
+        for number, page in zip(numbers or range(1, len(pages) + 1), pages, strict=True):
             if options.page_markers:
                 sections.append(page_marker(number))
             if page:

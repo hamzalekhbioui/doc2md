@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, Final
 
 from doc2md.converters.base import ConverterOutput
+from doc2md.converters.pdf import selected_pages
 from doc2md.converters.pdf_tables import extract_page_with_tables
 from doc2md.exceptions import ConversionError, CorruptDocumentError
 from doc2md.markdown import IMAGE_PLACEHOLDER, normalize_newlines
@@ -59,7 +60,7 @@ class MarkItDownConverter:
     ) -> ConverterOutput:
         data = path.read_bytes()
         if doc_format is DocumentFormat.PDF:
-            return _convert_pdf(data)
+            return _convert_pdf(data, options)
 
         markdown, title, notes = _extract(data, doc_format)
         pattern = _PPTX_IMAGE if doc_format is DocumentFormat.PPTX else _DATA_URI_IMAGE
@@ -138,7 +139,7 @@ def _repair_html(data: bytes, charset: str | None) -> bytes:
     return soup.encode("utf-8")
 
 
-def _convert_pdf(data: bytes) -> ConverterOutput:
+def _convert_pdf(data: bytes, options: ConvertOptions) -> ConverterOutput:
     """Convert page by page.
 
     Tables are only recognized by their drawn borders. MarkItDown's ``PdfConverter`` also
@@ -163,9 +164,11 @@ def _convert_pdf(data: bytes) -> ConverterOutput:
 
     pages: list[str] = []
     image_pages = 0
-    for number, page in enumerate(reader.pages, start=1):
+    numbers = selected_pages(options, page_count)
+    for number in numbers or range(1, page_count + 1):
         single = BytesIO()
         try:
+            page = reader.pages[number - 1]
             writer = PdfWriter()
             writer.add_page(page)
             writer.write(single)
@@ -178,7 +181,10 @@ def _convert_pdf(data: bytes) -> ConverterOutput:
             text = _extract_pdf_text(single)
         pages.append(text.replace("\f", "").strip())
     return ConverterOutput(
-        pages=tuple(pages), title=_pdf_title(reader), warnings=pdf_warnings(pages, image_pages)
+        pages=tuple(pages),
+        title=_pdf_title(reader),
+        warnings=pdf_warnings(pages, image_pages),
+        page_numbers=numbers,
     )
 
 

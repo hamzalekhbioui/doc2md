@@ -20,6 +20,7 @@ import typer
 
 from doc2md import __version__, api, batch
 from doc2md.converters import get_converter
+from doc2md.converters.pdf import Layout, Tables
 from doc2md.exceptions import Doc2MdError, OutputExistsError
 from doc2md.files import (
     FORMAT_BY_EXTENSION,
@@ -112,6 +113,18 @@ def _convert(
     report: ReportOption = False,
     pdf_engine: PdfEngineOption = "auto",
     page_markers: PageMarkersOption = True,
+    pages: Annotated[str | None, typer.Option(help="PDF pages, for example 1,3-5.")] = None,
+    layout: Annotated[Layout, typer.Option(help="PDF reading order and headings.")] = "standard",
+    tables: Annotated[
+        Tables, typer.Option(help="PDF table recognition and rendering.")
+    ] = "standard",
+    repair_hyphenation: Annotated[bool, typer.Option(help="Join split PDF words.")] = False,
+    export_tables: Annotated[
+        Path | None, typer.Option(help="Folder for PDF table CSV files.")
+    ] = None,
+    diagnostics: Annotated[
+        bool, typer.Option(help="Report PDF extraction details per page.")
+    ] = False,
 ) -> None:
     """Convert a document to Markdown.
 
@@ -130,10 +143,20 @@ def _convert(
             optimize=not raw,
             pdf_engine=pdf_engine,
             page_markers=page_markers,
+            pages=pages,
+            layout=layout,
+            tables=tables,
+            repair_hyphenation=repair_hyphenation,
+            export_tables=export_tables,
+            diagnostics=diagnostics,
         )
         if stdout:
             _print_data(result.markdown)
         _print_warnings(result.warnings)
+        if diagnostics:
+            for key, value in result.metadata.items():
+                if key.startswith("pdf.page."):
+                    _message(f"Page {key.removeprefix('pdf.page.')}: {value}")
         if report:
             _message(str(result.optimization))
         if result.output_path is not None:

@@ -29,6 +29,19 @@ doc2md analyze report.pdf
 `batch` converts a whole folder: it skips existing files and continues if a document fails.
 Run `doc2md convert --help` or `doc2md batch --help` for all options.
 
+## PDF extraction options
+
+Select original page numbers, reconstruct the layout, or export tables locally.
+These options are available on `convert` and leave existing commands unchanged.
+
+```bash
+doc2md convert report.pdf --pages 1,3-5 --layout enhanced --diagnostics
+doc2md convert report.pdf --tables enhanced --export-tables tables --stdout
+```
+
+See the [PDF guide](docs/pdf.md) for merged cells, multi-page tables, hyphenation
+and examples for both PDF engines.
+
 ## Python
 
 To use it in your own project: `uv add doc2md-ai`

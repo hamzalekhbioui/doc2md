@@ -100,7 +100,7 @@ def _lines(page: Page, position: int) -> Iterator[_Line]:
         if block.kind is Kind.BLANK:
             continue
         for i, text in enumerate(block.lines):
-            key = _key(text, position) if block.kind is Kind.TEXT else None
+            key = _key(text, page.source_position or position) if block.kind is Kind.TEXT else None
             yield _Line(b, i, text, key)
 
 
